@@ -1,6 +1,5 @@
 # Data files
 *.csv
-*.parquet
 
 # Python
 .venv/
@@ -24,3 +23,5 @@ Thumbs.db
 # Claude
 .claude/
 .impeccable.md
+**/.agents/
+**/skills-lock.json
