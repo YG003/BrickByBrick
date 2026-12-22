@@ -25,3 +25,6 @@ Thumbs.db
 .impeccable.md
 **/.agents/
 **/skills-lock.json
+
+# 3D model: downloads and half-finished files
+explorer_data/cache/
