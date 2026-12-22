@@ -1,5 +1,5 @@
 // Interface for the BrickByBrick model. Everything on screen is read from the files in public/data.
-import { rampCss } from './colour.js'
+import { mixCss, rampCss, rampVar } from './colour.js'
 import { Engine, HEIGHT, MIN_SALES, TALLEST } from './engine.js'
 import { TYPE, Y0, gbp, nth, num, short } from './format.js'
 import { loadModel } from './loadModel.js'
@@ -25,7 +25,7 @@ let E,
   pointers = new Map(),
   hoverAt = null,
   story = -1,
-  night = false,
+  night = 0, // the theme on screen: 0 by day, 1 after sunset, between while it fades
   intro = null,
   anim = null
 
@@ -75,7 +75,7 @@ function bars(y, s) {
   const cs = getComputedStyle(document.body),
     ink = cs.color,
     dim = getComputedStyle($('#cnt')).color,
-    line = night ? '#2a3d48' : '#d5dcdc'
+    line = mixCss('#d5dcdc', '#2a3d48', night)
   const axis = 17,
     vol = H > 95 ? 15 : 11,
     top = 4,
@@ -203,7 +203,7 @@ function rows(list) {
       i = el('i'),
       w = el('span')
     i.style.width = ((v / m) * 100).toFixed(1) + '%'
-    i.style.background = rampCss(v, night)
+    i.style.background = rampVar(v)
     w.append(i)
     d.append(el('b', '', n), w, el('span', '', short(v)))
     b.append(d)
@@ -249,7 +249,7 @@ function panel() {
         for (const [v, i] of l.slice(0, 5)) {
           const b = el('button', 'pick'),
             c = el('i')
-          c.style.background = rampCss(v, night)
+          c.style.background = rampVar(v)
           b.append(c, el('b', '', P.pcs[i][0]), el('span', '', short(v)))
           b.onclick = () => showLoc(i + 1)
           d.append(b)
@@ -571,25 +571,30 @@ function setYear(y, now) {
 
 function setLight(v) {
   S.light = v
-  E.todGoal = v
+  E.setLight(v)
   document
     .querySelectorAll('#light button')
     .forEach((b) => b.setAttribute('aria-pressed', +b.dataset.l === v))
   E.kick()
 }
 
-function dark(on) {
-  if (on === night) return
-  night = on
-  document.documentElement.classList.toggle('dark', on)
-  scale()
-  dock()
-  if (S.borough >= 0 || S.place) panel()
+// The interface turns with the sun: panels cross to their night colours during the first half of the sunset.
+// Text crosses faster than the panel behind it, so the two are the same grey for as short a time as possible.
+const smooth = (x) => ((x = Math.min(1, Math.max(0, x))), x * x * (3 - 2 * x))
+function theme() {
+  const n = E.shown((tod) => smooth((tod - 0.04) / 0.42))
+  if (n === night) return
+  night = n
+  const r = document.documentElement
+  r.style.setProperty('--n', (n * 100).toFixed(2) + '%')
+  r.style.setProperty('--n-text', (smooth((n - 0.28) / 0.44) * 100).toFixed(2) + '%')
+  r.classList.toggle('dark', n > 0.5)
+  bars(shownYear() - Y0, scope())
 }
 
 function scale() {
   const st = []
-  for (let i = 0; i <= 20; i++) st.push(rampCss(1e5 * Math.pow(25, i / 20), night))
+  for (let i = 0; i <= 20; i++) st.push(rampVar(1e5 * Math.pow(25, i / 20)))
   $('#scale div').style.background = `linear-gradient(90deg,${st})`
 }
 
@@ -1354,7 +1359,7 @@ export async function start() {
   let lastDraw = 0
   E.onFrame = () => {
     labels()
-    dark(E.tod > 0.3)
+    theme()
   }
   const hoverLoop = () => {
     requestAnimationFrame(hoverLoop)

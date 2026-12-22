@@ -56,16 +56,25 @@ const LIGHTS = [
     glow: 0.42,
   },
 ]
+// Light is blended the way eyes see it, not by raw energy. Blending raw energy stays bright for most
+// of a sunset and then drops into darkness at the very end.
+const GAMMA = 2.2
+const seen = (v) => new T.Vector3(...v.map((c) => c ** (1 / GAMMA)))
 const LQ = LIGHTS.map((l) => ({
   ...l,
-  sun: new T.Vector3(...l.sun),
-  top: new T.Vector3(...l.top),
-  hor: new T.Vector3(...l.hor),
-  bounce: new T.Vector3(...l.bounce),
-  fog: lin(l.fog),
-  up: lin(l.up),
-  paper: lin(l.paper),
+  sun: seen(l.sun),
+  top: seen(l.top),
+  hor: seen(l.hor),
+  bounce: seen(l.bounce),
+  fog: seen(lin(l.fog).toArray()),
+  up: seen(lin(l.up).toArray()),
+  paper: seen(lin(l.paper).toArray()),
+  night: l.night ** (1 / GAMMA),
 }))
+const blend = (out, a, b, f) => {
+  out.lerpVectors(a, b, f)
+  return out.set(out.x ** GAMMA, out.y ** GAMMA, out.z ** GAMMA)
+}
 
 export class Engine {
   constructor(canvas, opts = {}) {
@@ -135,6 +144,10 @@ export class Engine {
     this.yearGoal = 0
     this.tod = 0
     this.todGoal = 0
+    this.todAim = 0 // moves steadily to the goal; tod follows it on a spring, so it eases in and out
+    this.todSpeed = 0
+    this.fade = 0 // 1 to 0 while the picture that was on screen dissolves into the new light
+    this.was = { tod: 0, exp: 1, glow: 0, cut: 1 }
     this.grow = 0
     this.dive = 0
     this.rise = 0
@@ -759,6 +772,7 @@ export class Engine {
     this.bB = q(4)
     this.cA = q(12)
     this.cB = q(12)
+    this.fade = 0 // the held picture went with the old buffers
     this.mirRT = new T.WebGLRenderTarget(Math.max(2, (W / 2) | 0), Math.max(2, (H / 2) | 0), {
       ...o,
       depthBuffer: true,
@@ -815,6 +829,46 @@ export class Engine {
   kick() {
     this.dirty = true
     this.samples = 0
+  }
+
+  setLight(goal) {
+    if (goal === this.todGoal) return
+    this.hold()
+    this.todGoal = goal
+    this.kick()
+  }
+
+  // Keep the picture that is on screen now, so the new light can dissolve in from it.
+  hold() {
+    if (!this.city) return
+    const k = this.fade > 0 ? this.fadeMix() : this.k || 0,
+      w = this.fade > 0 ? k : 0,
+      u = this.mMix.uniforms
+    u.uA.value = this.liveRT.texture
+    u.uB.value = this.accA.texture
+    u.uK.value = k
+    this.pass(this.mMix, this.accB)
+    ;[this.accA, this.accB] = [this.accB, this.accA]
+    this.was = {
+      tod: mix(this.tod, this.was.tod, w),
+      exp: mix(this.exp, this.was.exp, w),
+      glow: mix(this.glow, this.was.glow, w),
+      cut: mix(this.cut, this.was.cut, w),
+      view: { ...this.view, ...this.padNow, year: this.year },
+    }
+    this.fade = 1
+  }
+
+  // How much of the held picture still shows. Dark comes in late and light comes in early to the eye,
+  // so each direction gets its own curve.
+  fadeMix() {
+    const x = this.fade * this.fade * (3 - 2 * this.fade)
+    return this.tod > this.was.tod ? x * x : 1 - (1 - x) ** 2
+  }
+
+  // Anything that depends on the time of day, for the picture that is on screen now. The interface uses it.
+  shown(of) {
+    return this.fade > 0 ? mix(of(this.tod), of(this.was.tod), this.fadeMix()) : of(this.tod)
   }
 
   // a hover only changes one brick colour: blend it into the finished picture instead of starting again
@@ -919,7 +973,37 @@ export class Engine {
       return true
     }
     if (glide(this, 'year', this.yearGoal, 11)) moving = true
-    if (to(this, 'tod', this.todGoal, 0.42)) moving = true
+    if (this.fade > 0) {
+      // with reduced motion the sun does not travel, so the dissolve is the whole change and takes longer
+      this.fade = Math.max(0, this.fade - dt / (this.calm.matches ? 1.1 : 0.7))
+      // the held picture only lines up while the camera stays put
+      const now = { ...v, ...this.padNow, year: this.year },
+        slack = { az: 0.05, el: 0.05, year: 0.02, l: 1, r: 1, t: 1, b: 1 }
+      if (!this.calm.matches)
+        for (const c in now)
+          if (Math.abs(now[c] - this.was.view[c]) > (slack[c] ?? 0.002 * v.d)) this.fade = 0
+      moving = true
+    }
+    if (this.tod !== this.todGoal) {
+      if (this.calm.matches) {
+        this.tod = this.todAim = this.todGoal
+        this.todSpeed = 0
+      } else {
+        const lim = 0.42 * dt,
+          w = 7
+        this.todAim += clamp(this.todGoal - this.todAim, -lim, lim)
+        const e = this.tod - this.todAim,
+          q = (this.todSpeed + w * e) * dt,
+          z = Math.exp(-w * dt)
+        this.todSpeed = (this.todSpeed - w * q) * z
+        this.tod = this.todAim + (e + q) * z
+        if (Math.abs(this.tod - this.todGoal) < 5e-4 && Math.abs(this.todSpeed) < 5e-3) {
+          this.tod = this.todAim = this.todGoal
+          this.todSpeed = 0
+        }
+      }
+      moving = true
+    }
     if (this.city) {
       if (to(this.hu.uTMix, 'value', 1, 0.8)) moving = true
       if (to(this.hu.uFMix, 'value', 1, 0.85)) moving = true
@@ -936,8 +1020,10 @@ export class Engine {
       f = ease(t - i) * 0.5 + (t - i) * 0.5,
       a = LQ[i],
       b = LQ[i + 1]
-    const az = mix(a.az, b.az, f),
-      el = (mix(a.el, b.el, f) * Math.PI) / 180,
+    // the moon only climbs once the sun has dimmed, so its shadows do not sweep across a bright city
+    const m = i ? ease((f - 0.15) / 0.85) : f,
+      az = mix(a.az, b.az, m),
+      el = (mix(a.el, b.el, m) * Math.PI) / 180,
       A = (az * Math.PI) / 180
     this.sunDir = new T.Vector3(Math.sin(A) * Math.cos(el), Math.sin(el), -Math.cos(A) * Math.cos(el))
     for (const [u, k] of [
@@ -948,11 +1034,12 @@ export class Engine {
       ['uFogCol', 'fog'],
       ['uFogUp', 'up'],
     ])
-      U[u].value.lerpVectors(a[k], b[k], f)
-    this.paperCol && this.paperCol.lerpVectors(a.paper, b.paper, f)
-    U.uNight.value = mix(a.night, b.night, f)
+      blend(U[u].value, a[k], b[k], f)
+    this.paperCol && blend(this.paperCol, a.paper, b.paper, f)
+    U.uNight.value = mix(a.night, b.night, f) ** GAMMA
     this.exp = mix(a.exp, b.exp, f)
     this.glow = mix(a.glow, b.glow, f)
+    this.cut = mix(1.15, 0.5, U.uNight.value) // how bright something must be to glow
     U.uYear.value = clamp(this.year, 0, 30)
     const d = this.view.d,
       dv = ease(this.dive)
@@ -1140,11 +1227,13 @@ export class Engine {
   present(k) {
     const A = this.liveRT.texture,
       B = this.accA.texture,
-      b = this.mBright.uniforms
+      b = this.mBright.uniforms,
+      w = this.fade > 0 ? k : 0,
+      was = this.was
     b.uA.value = A
     b.uB.value = B
     b.uK.value = k
-    b.uCut.value = mix(1.15, 0.5, this.U.uNight.value)
+    b.uCut.value = mix(this.cut, was.cut, w)
     this.pass(this.mBright, this.bA)
     const blur = (a, c, src) => {
       const u = this.mBlur.uniforms
@@ -1164,8 +1253,8 @@ export class Engine {
     f.uK.value = k
     f.uG1.value = this.bA.texture
     f.uG2.value = this.cA.texture
-    f.uGlowAmt.value = this.glow
-    f.uExp.value = this.exp
+    f.uGlowAmt.value = mix(this.glow, was.glow, w)
+    f.uExp.value = mix(this.exp, was.exp, w)
     this.pass(this.mFinal, null)
   }
 
@@ -1220,7 +1309,8 @@ export class Engine {
         this.U.uTime.value += dt
         this.dirty = false
         this.live()
-        this.present((this.k = 0))
+        this.k = 0
+        this.present(this.fade > 0 ? this.fadeMix() : 0)
         still = 0
         this.onFrame && this.onFrame()
         if (raw < 0.5) {

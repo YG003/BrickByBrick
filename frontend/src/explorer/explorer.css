@@ -2,28 +2,22 @@
    Paper blue, brick, plaster white, ink. After sunset the same parts turn to ink and ember. */
 :root {
   color-scheme: light;
-  --ink: #10222c;
-  --soft: #46596340;
-  --dim: #465963;
-  --card: #fbfbf9;
-  --line: #d5dcdc;
-  --pick: #10222c;
-  --onpick: #fff;
-  --brick: #a94127;
-  --paper: #a9d0dc;
+  /* 0% by day, 100% after sunset. ui.js moves both with the sun, and every colour follows. */
+  --n: 0%;
+  --n-text: 0%;
+  --ink: color-mix(in oklab, #10222c, #f1ece6 var(--n-text));
+  --dim: color-mix(in oklab, #465963, #b3bcc0 var(--n-text));
+  --onpick: color-mix(in oklab, #fff, #10222c var(--n-text));
+  --soft: color-mix(in oklab, #46596340, #f1ece633 var(--n));
+  --card: color-mix(in oklab, #fbfbf9, #0f1f29 var(--n));
+  --line: color-mix(in oklab, #d5dcdc, #2a3d48 var(--n));
+  --pick: color-mix(in oklab, #10222c, #f1ece6 var(--n));
+  --brick: color-mix(in oklab, #a94127, #ff9f4a var(--n));
+  --paper: color-mix(in oklab, #a9d0dc, #0d1c25 var(--n));
   --dock: 136px;
 }
 :root.dark {
   color-scheme: dark;
-  --ink: #f1ece6;
-  --soft: #f1ece633;
-  --dim: #b3bcc0;
-  --card: #0f1f29;
-  --line: #2a3d48;
-  --pick: #f1ece6;
-  --onpick: #10222c;
-  --brick: #ff9f4a;
-  --paper: #0d1c25;
 }
 * {
   box-sizing: border-box;
@@ -746,7 +740,7 @@ p {
     display: none;
   }
 }
-@media (max-width: 1040px) {
+@media (max-width: 1140px) {
   #opts {
     margin-left: 0;
   }
