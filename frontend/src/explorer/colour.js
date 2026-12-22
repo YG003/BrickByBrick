@@ -25,13 +25,16 @@ export const lin = (h) => {
   const v = rgb(h)
   return new Vector3(v.x ** 2.2, v.y ** 2.2, v.z ** 2.2)
 }
-export function rampCss(p, night) {
-  const t = lp(p),
-    R = night ? GLOW : RAMP
+// night is 0 for day colours, 1 for night colours, or anything between
+export function rampCss(p, night = 0) {
+  const t = lp(p)
   let i = 1
   while (i < 5 && t > STOPS[i]) i++
   const k = clamp((t - STOPS[i - 1]) / (STOPS[i] - STOPS[i - 1]), 0, 1),
-    a = rgb(R[i - 1]),
-    b = rgb(R[i])
-  return `rgb(${[a.x, a.y, a.z].map((v, j) => Math.round(255 * mix(v, [b.x, b.y, b.z][j], k))).join(' ')})`
+    at = (R) => rgb(R[i - 1]).lerp(rgb(R[i]), k)
+  return css(at(RAMP).lerp(at(GLOW), night))
 }
+const css = (v) => `rgb(${v.toArray().map((c) => Math.round(255 * c)).join(' ')})`
+export const mixCss = (a, b, k) => css(rgb(a).lerp(rgb(b), k))
+// The same colour for page elements. It follows the theme by itself through --n, so nothing is redrawn.
+export const rampVar = (p) => `color-mix(in oklab, ${rampCss(p, 0)}, ${rampCss(p, 1)} var(--n))`
